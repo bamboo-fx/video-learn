@@ -49,3 +49,15 @@ Video Learn turns a GitHub repository into a short narrated lesson about its cod
 ![The editor on the first mockup](process/screens/2026-11-15-mockup-editor-desktop.png)
 
 **Next.** The terminal version above.
+
+## Design review: Generating a lesson from a repository
+
+**Stage.** Test
+
+**What I did.** Three classmates tried Video Learn with repositories they chose and recorded their feedback on the design-review worksheets.
+
+**What I learned.** All three reported completing the main task. They found generation straightforward, and one reviewer described the output for their own repository as accurate. Two wanted an easier way to preview, share, or download a finished lesson. The worksheets also raised questions about generation cost and private repositories, and suggested explaining the duration choices, making the example prompt clearer, and showing the high-level architecture before diving into code.
+
+**Follow-up to evaluate.** Make the suggested question and duration choices easier to understand, and test whether a clear viewer mode helps people tell when a lesson is ready to share. Export and private-repository support were requests or questions from the review.
+
+**Evidence.** [Worksheet 1](process/design-review/worksheet-01.jpg), [Worksheet 2](process/design-review/worksheet-02.jpg), [Worksheet 3](process/design-review/worksheet-03.jpg).
