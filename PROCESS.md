@@ -49,3 +49,27 @@ Video Learn turns a GitHub repository into a short narrated lesson about its cod
 ![The editor on the first mockup](process/screens/2026-11-15-mockup-editor-desktop.png)
 
 **Next.** The terminal version above.
+
+## Design review: Generating a lesson from a repository
+
+**Stage.** Test
+
+**What I did.** Three classmates tried Video Learn with repositories they chose and recorded their feedback on the design-review worksheets.
+
+**What I learned.** All three reported completing the main task. They found generation straightforward, and one reviewer described the output for their own repository as accurate. Two wanted an easier way to preview, share, or download a finished lesson. The worksheets also raised questions about generation cost and private repositories, and suggested explaining the duration choices, making the example prompt clearer, and showing the high-level architecture before diving into code.
+
+**Follow-up to evaluate.** Make the suggested question and duration choices easier to understand, and test whether a clear viewer mode helps people tell when a lesson is ready to share. Export and private-repository support were requests or questions from the review.
+
+**Evidence.** [Worksheet 1](process/design-review/worksheet-01.jpg), [Worksheet 2](process/design-review/worksheet-02.jpg), [Worksheet 3](process/design-review/worksheet-03.jpg).
+
+## 2026-12-02: Pod feedback on the portfolio, demo, and app
+
+**Stage.** Test
+
+**What I did.** Three classmates watched the walkthrough, opened the live app from the portfolio, and tried the main task.
+
+**What I learned.** All three found the app link easily and reported completing the main task. The walkthrough was strongest when it showed the generated lesson and the editor's individual segments. One reviewer wanted more context for the routing example, and another suggested removing background audio. The app feedback included clipped long code lines, clearer progress when using Ask AI, and more visible ways to control pace or use a transcript. One reviewer suggested making the link to the live app more prominent on mobile.
+
+**Follow-up to evaluate.** Check long code lines at phone width and make the Ask AI progress and playback controls easy to spot during the next demo.
+
+**Evidence.** [Worksheet 1](process/pod-feedback/worksheet-01.jpg), [Worksheet 2](process/pod-feedback/worksheet-02.jpg), [Worksheet 3](process/pod-feedback/worksheet-03.jpg).
