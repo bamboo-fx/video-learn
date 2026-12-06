@@ -61,3 +61,15 @@ Video Learn turns a GitHub repository into a short narrated lesson about its cod
 **Follow-up to evaluate.** Make the suggested question and duration choices easier to understand, and test whether a clear viewer mode helps people tell when a lesson is ready to share. Export and private-repository support were requests or questions from the review.
 
 **Evidence.** [Worksheet 1](process/design-review/worksheet-01.jpg), [Worksheet 2](process/design-review/worksheet-02.jpg), [Worksheet 3](process/design-review/worksheet-03.jpg).
+
+## 2026-12-02: Pod feedback on the portfolio, demo, and app
+
+**Stage.** Test
+
+**What I did.** Three classmates watched the walkthrough, opened the live app from the portfolio, and tried the main task.
+
+**What I learned.** All three found the app link easily and reported completing the main task. The walkthrough was strongest when it showed the generated lesson and the editor's individual segments. One reviewer wanted more context for the routing example, and another suggested removing background audio. The app feedback included clipped long code lines, clearer progress when using Ask AI, and more visible ways to control pace or use a transcript. One reviewer suggested making the link to the live app more prominent on mobile.
+
+**Follow-up to evaluate.** Check long code lines at phone width and make the Ask AI progress and playback controls easy to spot during the next demo.
+
+**Evidence.** [Worksheet 1](process/pod-feedback/worksheet-01.jpg), [Worksheet 2](process/pod-feedback/worksheet-02.jpg), [Worksheet 3](process/pod-feedback/worksheet-03.jpg).
