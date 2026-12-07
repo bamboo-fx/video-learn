@@ -1,4 +1,5 @@
 import * as React from "react"
+import { useFullscreenElement } from "@/lib/useFullscreenElement"
 import { cn } from "cn"
 import { Tooltip as TooltipPrimitive } from "radix-ui"
 
@@ -33,8 +34,9 @@ function TooltipContent({
   children,
   ...props
 }: React.ComponentProps<typeof TooltipPrimitive.Content>) {
+  const fullscreen = useFullscreenElement()
   return (
-    <TooltipPrimitive.Portal>
+    <TooltipPrimitive.Portal container={fullscreen}>
       <TooltipPrimitive.Content
         data-slot="tooltip-content"
         sideOffset={sideOffset}
