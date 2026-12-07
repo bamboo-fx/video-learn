@@ -38,6 +38,10 @@ export interface Playback {
   /** playback speed, 1 = normal */
   rate: number
   setRate: (rate: number) => void
+  /** A speed that holds only while something keeps it on (pressing and holding the stage
+   * plays at 2x), over the chosen rate, which it never changes or saves. null ends it. */
+  boost: number | null
+  setBoost: (rate: number | null) => void
   /** set when the browser refused to play a clip */
   audioError: string | null
 }
@@ -47,9 +51,13 @@ export function usePlayback(timeline: Timeline): Playback {
   const [playing, setPlaying] = useState(false)
   const [audioError, setAudioError] = useState<string | null>(null)
   const [rate, setRateState] = useState(storedRate)
+  const [boost, setBoostState] = useState<number | null>(null)
 
   const timeRef = useRef(0)
   const rateRef = useRef(rate)
+  const boostRef = useRef<number | null>(null)
+  /** the speed playback runs at right now: a held boost, else the chosen rate */
+  const speed = () => boostRef.current ?? rateRef.current
   const playingRef = useRef(false)
   const timelineRef = useRef(timeline)
   const audioRef = useRef<HTMLAudioElement | null>(null)
@@ -95,7 +103,7 @@ export function usePlayback(timeline: Timeline): Playback {
     const audio = audioRef.current!
     // Lesson seconds since the last frame. A voiced stretch follows the clip's own clock
     // (which the browser runs at playbackRate); everything else advances by this.
-    const dt = (lastFrame.current === null ? 0 : Math.min(0.1, (now - lastFrame.current) / 1000)) * rateRef.current
+    const dt = (lastFrame.current === null ? 0 : Math.min(0.1, (now - lastFrame.current) / 1000)) * speed()
     lastFrame.current = now
 
     let t = timeRef.current
@@ -111,10 +119,10 @@ export function usePlayback(timeline: Timeline): Playback {
 
     if (url && local >= LEAD && local < audioEnd) {
       const want = local - LEAD
-      if (audio.playbackRate !== rateRef.current) audio.playbackRate = rateRef.current
+      if (audio.playbackRate !== speed()) audio.playbackRate = speed()
       if (!audio.src.endsWith(url)) {
         audio.src = url
-        audio.playbackRate = rateRef.current
+        audio.playbackRate = speed()
         audio.currentTime = want
       } else if (Math.abs(audio.currentTime - want) > 0.3 && !audio.seeking) {
         audio.currentTime = want
@@ -200,7 +208,7 @@ export function usePlayback(timeline: Timeline): Playback {
     const audio = audioRef.current
     if (audio) {
       audio.defaultPlaybackRate = r
-      audio.playbackRate = r
+      audio.playbackRate = speed()
     }
     try {
       localStorage.setItem(RATE_KEY, String(r))
@@ -209,7 +217,15 @@ export function usePlayback(timeline: Timeline): Playback {
     }
   }, [])
 
+  const setBoost = useCallback((next: number | null) => {
+    boostRef.current = next
+    setBoostState(next)
+    const audio = audioRef.current
+    if (audio) audio.playbackRate = speed()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   const toggle = useCallback(() => (playingRef.current ? pause() : play()), [pause, play])
 
-  return { time, playing, play, pause, toggle, seek, skip, rate, setRate, audioError }
+  return { time, playing, play, pause, toggle, seek, skip, rate, setRate, boost, setBoost, audioError }
 }

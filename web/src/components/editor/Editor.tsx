@@ -7,7 +7,9 @@ import {
   History as HistoryIcon,
   Link2,
   Loader2,
+  Maximize,
   Mic,
+  Minimize,
   Pause,
   Play,
   Plus,
@@ -17,7 +19,7 @@ import {
   Users,
   X,
 } from "lucide-react"
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
 
 import { Logo } from "@/components/common/bits"
@@ -118,13 +120,37 @@ export function Editor({ host, banner }: { host: EditorHost; banner?: React.Reac
   /** Jump by seconds. Playback carries on from the new spot if it was playing. */
   const skip = (by: number) => seek(pb.time + by)
 
+  // Fullscreen takes the stage column (the stage and its controls), so play, skip, speed and
+  // captions still work. Where the browser can't fullscreen a page element (Safari on an
+  // iPhone), the column fills the window instead.
+  const stageColumn = useRef<HTMLElement>(null)
+  const [full, setFull] = useState(false)
+  const enterFull = () => {
+    setFull(true)
+    stageColumn.current?.requestFullscreen?.().catch(() => {}) // refused: it still fills the window
+  }
+  const exitFull = () => {
+    setFull(false)
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
+  }
+  const toggleFull = () => (full ? exitFull() : enterFull())
+  // Esc (or the browser's own control) ends real fullscreen without asking us
+  useEffect(() => {
+    const onChange = () => {
+      if (!document.fullscreenElement) setFull(false)
+    }
+    document.addEventListener("fullscreenchange", onChange)
+    return () => document.removeEventListener("fullscreenchange", onChange)
+  }, [])
+
   const stepRate = (by: -1 | 1) => {
     const i = RATES.indexOf(pb.rate as (typeof RATES)[number])
     pb.setRate(RATES[Math.max(0, Math.min(RATES.length - 1, (i < 0 ? RATES.indexOf(1) : i) + by))])
   }
 
   // The keys video players have taught everyone, unless you're typing: Space or K plays and
-  // pauses, the arrows skip 5 seconds, J and L skip 10, and < and > change the speed.
+  // pauses, the arrows skip 5 seconds (as the buttons do), J and L skip 10, and < and >
+  // change the speed. F goes fullscreen, and Esc leaves it.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // a control that already used the key (a menu button opening its menu) keeps it
@@ -144,13 +170,15 @@ export function Editor({ host, banner }: { host: EditorHost; banner?: React.Reac
       const key = e.key.length === 1 ? e.key.toLowerCase() : e.key
       const act: Record<string, () => void> = {
         k: pb.toggle,
-        ArrowLeft: () => skip(-SKIP_SHORT),
-        ArrowRight: () => skip(SKIP_SHORT),
-        j: () => skip(-SKIP),
-        l: () => skip(SKIP),
+        ArrowLeft: () => skip(-SKIP),
+        ArrowRight: () => skip(SKIP),
+        j: () => skip(-SKIP_LONG),
+        l: () => skip(SKIP_LONG),
         "<": () => stepRate(-1),
         ">": () => stepRate(1),
+        f: toggleFull,
       }
+      if (full) act.Escape = exitFull
       if (!Object.hasOwn(act, key)) return
       e.preventDefault()
       act[key]()
@@ -158,7 +186,7 @@ export function Editor({ host, banner }: { host: EditorHost; banner?: React.Reac
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pb, timeline])
+  }, [pb, timeline, full])
 
   const patchScene = (id: string, patch: Parameters<typeof updateScene>[2]) => host.setBoard(updateScene(board, id, patch))
   const stale = board.scenes.filter((s) => voiceState(s.id).kind === "stale").length
@@ -291,18 +319,33 @@ export function Editor({ host, banner }: { host: EditorHost; banner?: React.Reac
         </nav>
 
         {/* stage */}
-        <main className="flex min-w-0 flex-1 flex-col">
-          <div className="flex min-h-0 flex-1 items-center justify-center bg-[radial-gradient(ellipse_at_center,oklch(0.2_0.008_275),transparent_70%)] p-3 sm:p-6">
-            <div className="w-full max-w-[min(100%,calc((100dvh-56px-176px-140px)*16/9))] max-lg:max-w-full">
-              <Stage
-                scene={activeScene}
-                shown={shown}
-                index={activeIndex}
-                count={board.scenes.length}
-                lessonTitle={board.title}
-                caption={caption}
-                className="rounded-[14px] shadow-[0_40px_90px_-30px_oklch(0_0_0/0.9),0_0_0_1px_oklch(1_0_0/0.06)]"
-              />
+        <main ref={stageColumn} className={cn("flex min-w-0 flex-1 flex-col", full && "fixed inset-0 z-50 bg-background")}>
+          <div
+            className={cn(
+              "flex min-h-0 flex-1 items-center justify-center bg-[radial-gradient(ellipse_at_center,oklch(0.2_0.008_275),transparent_70%)]",
+              full ? "p-2 sm:p-4" : "p-3 sm:p-6",
+            )}
+          >
+            <div
+              className={cn(
+                "w-full",
+                // the stage as large as the screen allows, leaving the transport row
+                full
+                  ? "max-w-[min(100%,calc((100dvh-80px)*16/9))]"
+                  : "max-w-[min(100%,calc((100dvh-56px-176px-140px)*16/9))] max-lg:max-w-full",
+              )}
+            >
+              <StageGestures playing={pb.playing} boosted={pb.boost !== null} onBoost={(on) => pb.setBoost(on ? HOLD_RATE : null)} onSkip={skip}>
+                <Stage
+                  scene={activeScene}
+                  shown={shown}
+                  index={activeIndex}
+                  count={board.scenes.length}
+                  lessonTitle={board.title}
+                  caption={caption}
+                  className="rounded-[14px] shadow-[0_40px_90px_-30px_oklch(0_0_0/0.9),0_0_0_1px_oklch(1_0_0/0.06)]"
+                />
+              </StageGestures>
             </div>
           </div>
 
@@ -312,13 +355,13 @@ export function Editor({ host, banner }: { host: EditorHost; banner?: React.Reac
             <TransportButton label="Previous scene" onClick={() => step(-1)} className="max-sm:hidden">
               <SkipBack />
             </TransportButton>
-            <TransportButton label={`Back ${SKIP} seconds`} keys="J" onClick={() => skip(-SKIP)}>
+            <TransportButton label={`Back ${SKIP} seconds`} keys="←" onClick={() => skip(-SKIP)}>
               <Rewind />
             </TransportButton>
             <Button size="icon-lg" className="rounded-full" onClick={pb.toggle} aria-label={pb.playing ? "Pause" : "Play"}>
               {pb.playing ? <Pause className="fill-current" /> : <Play className="ml-0.5 fill-current" />}
             </Button>
-            <TransportButton label={`Forward ${SKIP} seconds`} keys="L" onClick={() => skip(SKIP)}>
+            <TransportButton label={`Forward ${SKIP} seconds`} keys="→" onClick={() => skip(SKIP)}>
               <FastForward />
             </TransportButton>
             <TransportButton label="Next scene" onClick={() => step(1)} className="max-sm:hidden">
@@ -337,7 +380,7 @@ export function Editor({ host, banner }: { host: EditorHost; banner?: React.Reac
               value={pb.time}
               onChange={(e) => seek(Number(e.target.value))}
               aria-label="Playhead"
-              className="mx-2 h-1 min-w-0 flex-1 cursor-pointer accent-[var(--ember)] lg:hidden"
+              className={cn("mx-2 h-1 min-w-0 flex-1 cursor-pointer accent-[var(--ember)]", !full && "lg:hidden")}
             />
             <div className="ml-auto flex items-center gap-1">
               {pb.audioError ? (
@@ -349,11 +392,14 @@ export function Editor({ host, banner }: { host: EditorHost; banner?: React.Reac
               <Button variant="ghost" size="icon-sm" onClick={() => setCc((v) => !v)} aria-pressed={cc} aria-label={cc ? "Hide captions" : "Show captions"}>
                 {cc ? <Captions /> : <CaptionsOff />}
               </Button>
+              <TransportButton label={full ? "Exit full screen" : "Full screen"} keys="F" onClick={toggleFull}>
+                {full ? <Minimize /> : <Maximize />}
+              </TransportButton>
             </div>
           </div>
 
           {/* phone: scenes as a strip */}
-          <div className="border-t border-border lg:hidden">
+          <div className={cn("border-t border-border lg:hidden", full && "hidden")}>
             <ol className="flex snap-x gap-2 overflow-x-auto p-3" aria-label="Scenes">
               {board.scenes.map((scene, i) => (
                 <li key={scene.id} className="w-[148px] shrink-0 snap-start">
@@ -469,9 +515,123 @@ export function Editor({ host, banner }: { host: EditorHost; banner?: React.Reac
   )
 }
 
-/** Seconds the skip buttons (and J and L) jump; the arrow keys make the smaller jump. */
-const SKIP = 10
-const SKIP_SHORT = 5
+/** Seconds the skip buttons, the arrow keys and a double tap on the stage jump; J and L jump further. */
+const SKIP = 5
+const SKIP_LONG = 10
+
+/** Pressing and holding the stage plays at this speed until you let go. */
+const HOLD_RATE = 2
+/** How long a press lasts before it counts as a hold. */
+const HOLD_MS = 350
+/** Two taps this close together, on the same half of the stage, skip. */
+const DOUBLE_TAP_MS = 300
+/** A press that moves this far (px) is a scroll or a drag, not a hold or a tap. */
+const SLOP = 10
+
+/**
+ * The gestures phones have taught everyone, on the stage: press and hold to play at 2x
+ * (back to the chosen speed when you let go, and nothing is saved), and double tap the left
+ * or right half to skip 5 seconds back or forward. Each further quick tap skips 5 more.
+ * Keyboard users have the same through the arrows and the speed menu.
+ */
+function StageGestures({ playing, boosted, onBoost, onSkip, children }: {
+  playing: boolean
+  boosted: boolean
+  onBoost: (on: boolean) => void
+  onSkip: (by: number) => void
+  children: React.ReactNode
+}) {
+  const press = useRef<{ x: number; y: number; timer: number; held: boolean } | null>(null)
+  const lastTap = useRef<{ at: number; side: -1 | 1 } | null>(null)
+  const playingRef = useRef(playing)
+  playingRef.current = playing
+  const [flash, setFlash] = useState<{ side: -1 | 1; seconds: number; key: number } | null>(null)
+  const flashTimer = useRef<number | undefined>(undefined)
+
+  const endPress = () => {
+    const p = press.current
+    press.current = null
+    if (!p) return false
+    window.clearTimeout(p.timer)
+    if (p.held) onBoost(false)
+    return p.held
+  }
+
+  // a boost never outlives the editor
+  useEffect(() => () => {
+    window.clearTimeout(flashTimer.current)
+    if (press.current?.held) onBoost(false)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const tap = (e: React.PointerEvent<HTMLDivElement>) => {
+    const box = e.currentTarget.getBoundingClientRect()
+    const side: -1 | 1 = e.clientX - box.left < box.width / 2 ? -1 : 1
+    const now = performance.now()
+    const last = lastTap.current
+    lastTap.current = { at: now, side }
+    if (!last || last.side !== side || now - last.at > DOUBLE_TAP_MS) return
+    onSkip(side * SKIP)
+    // a run of taps on one side adds up, and the badge counts it: 5s, 10s, 15s
+    setFlash((f) => ({ side, seconds: f && f.side === side ? f.seconds + SKIP : SKIP, key: now }))
+    window.clearTimeout(flashTimer.current)
+    flashTimer.current = window.setTimeout(() => setFlash(null), 700)
+  }
+
+  return (
+    <div
+      className="relative touch-manipulation select-none [-webkit-touch-callout:none]"
+      onPointerDown={(e) => {
+        if (e.button !== 0 || !e.isPrimary) return
+        endPress()
+        const timer = window.setTimeout(() => {
+          const p = press.current
+          if (!p || !playingRef.current) return
+          p.held = true
+          onBoost(true)
+        }, HOLD_MS)
+        press.current = { x: e.clientX, y: e.clientY, timer, held: false }
+      }}
+      onPointerMove={(e) => {
+        const p = press.current
+        if (p && !p.held && Math.hypot(e.clientX - p.x, e.clientY - p.y) > SLOP) endPress()
+      }}
+      onPointerUp={(e) => {
+        const wasPress = press.current !== null
+        if (endPress() || !wasPress) return
+        tap(e)
+      }}
+      onPointerCancel={endPress}
+      onPointerLeave={endPress}
+      // a long press on a phone would otherwise open the browser's menu over the lesson
+      onContextMenu={(e) => press.current && e.preventDefault()}
+    >
+      {children}
+      {boosted && playing ? (
+        <div className="pointer-events-none absolute inset-x-0 top-3 flex justify-center" role="status" aria-label={`Playing at ${HOLD_RATE} times speed`}>
+          <span className="flex items-center gap-1 rounded-full bg-black/65 px-3 py-1 font-mono text-xs text-white tabular-nums shadow-lg backdrop-blur-sm animate-in fade-in motion-reduce:animate-none">
+            {HOLD_RATE}× <FastForward className="size-3.5 fill-current" aria-hidden />
+          </span>
+        </div>
+      ) : null}
+      {flash ? (
+        <div
+          key={flash.key}
+          className={cn(
+            "pointer-events-none absolute inset-y-0 flex w-1/2 items-center justify-center",
+            flash.side < 0 ? "left-0" : "right-0",
+          )}
+          aria-hidden
+        >
+          <span className="flex size-20 flex-col items-center justify-center gap-0.5 rounded-full bg-black/45 font-mono text-xs text-white tabular-nums backdrop-blur-sm animate-in fade-in zoom-in-90 duration-150 motion-reduce:animate-none">
+            {flash.side < 0 ? <Rewind className="size-5 fill-current" /> : <FastForward className="size-5 fill-current" />}
+            {flash.seconds}s
+          </span>
+        </div>
+      ) : null}
+    </div>
+  )
+}
 
 function TransportButton({ label, keys, onClick, className, children }: {
   label: string

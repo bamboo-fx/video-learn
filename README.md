@@ -46,8 +46,10 @@ Setup steps for both: https://web-production-77637c10.up.railway.app/connect
 - **Editing together.** Share, then "Make an invite link". Whoever opens the link can edit the
   lesson with you; there are no accounts, so they type a name. Changes show up for everyone
   within a few seconds, and two people changing different things at once both keep their work.
-- **Watching.** Speed from 0.5x to 2x, skip 10 seconds back or forward, and the usual keys:
-  Space or K to play, arrows for 5 seconds, J and L for 10, < and > for speed.
+- **Watching.** Speed from 0.5x to 2x, press and hold the video for 2x until you let go,
+  skip 5 seconds back or forward (the buttons, or double tap either half of the video), and
+  fullscreen. The usual keys: Space or K to play, arrows for 5 seconds, J and L for 10, < and >
+  for speed, F for fullscreen.
 
 ## In this repository
 
