@@ -208,6 +208,8 @@ class ProjectIn(BaseModel):
     notes: str = Field(default="", max_length=12000)
     level: str = Field(default="intro", pattern="^(intro|intermediate|advanced)$")
     minutes: int = Field(default=3, ge=1, le=5)
+    # who narrates it ("brian", "matilda"); empty = the server's default voice
+    narrator: str = Field(default="", max_length=40)
 
 
 def aware(dt):
@@ -292,6 +294,8 @@ def project_out(project: Project, owner: str | None, voices: dict[str, Any] | No
         # the owner's link for inviting editors; "" when there isn't one
         "invite_token": (project.invite_token or "") if is_owner else "",
         "origin": project.origin or "web",
+        # which offered narrator voices it ("" when the server's own ELEVENLABS_VOICE_ID does)
+        "narrator": tts.narrator_key(project.voice_id),
         "created_at": iso(project.created_at),
         "updated_at": iso(project.updated_at),
     }
@@ -328,7 +332,16 @@ def health(session: SessionDep):
 @app.get("/api/config")
 def config():
     """What this server can do, so the page can say so before anyone clicks."""
-    return {"ai": bool(os.environ.get("ANTHROPIC_API_KEY")), "voice": bool(os.environ.get("ELEVENLABS_API_KEY"))}
+    return {"ai": bool(os.environ.get("ANTHROPIC_API_KEY")), "voice": bool(os.environ.get("ELEVENLABS_API_KEY")),
+            "narrators": [{"key": n.key, "name": n.name, "about": n.about, "sample": n.sample} for n in tts.NARRATORS]}
+
+
+def narrator_voice(key: str) -> str:
+    """The ElevenLabs voice for a narrator the page offered; "" (none chosen) = the default."""
+    voice = tts.narrator_voice(key)
+    if key and not voice:
+        raise ApiError(422, "unknown_narrator", "That narrator isn't one of the voices offered here.")
+    return voice
 
 
 @app.get("/api/projects")
@@ -350,7 +363,7 @@ def create_project(body: ProjectIn, session: SessionDep, owner: OwnerDep):
             raise ApiError(exc.status, exc.code, exc.message) from exc
         repo = f"{o}/{r}"
     project = Project(owner=owner, topic=body.topic.strip(), notes=body.notes.strip(), level=body.level, minutes=body.minutes,
-                      repo=repo, repo_ref=(ref or "") if repo else "")
+                      repo=repo, repo_ref=(ref or "") if repo else "", voice_id=narrator_voice(body.narrator))
     session.add(project)
     session.commit()
     session.refresh(project)
@@ -631,11 +644,33 @@ def clip_out(clip: Clip) -> dict[str, Any]:
     return {"hash": clip.hash, "text": clip.text, "url": clip_url(clip.hash), "duration": clip.duration, "words": clip.words}
 
 
+OWN_KEY = re.compile(r"[A-Za-z0-9_\-]{20,200}")
+
+
+def own_voice_key(x_elevenlabs_key: Annotated[str | None, Header()] = None) -> str:
+    """The person's own ElevenLabs key, sent by their browser for one voicing. Never stored,
+    logged or echoed back."""
+    key = (x_elevenlabs_key or "").strip()
+    if key and not OWN_KEY.fullmatch(key):
+        raise ApiError(422, "own_voice_key_malformed", "That doesn't look like an ElevenLabs key. Copy it again from your ElevenLabs settings.")
+    return key
+
+
+def needs_own_voice_key(project: Project) -> bool:
+    """Lessons made by someone's own Claude (the /lesson skill, the claude.ai connector) are
+    voiced with their own ElevenLabs key: the site pays for no AI on them, voices included."""
+    return (project.origin or "web") != "web"
+
+
 @app.post("/api/projects/{project_id}/scenes/{scene_id}/voice")
-def voice_scene(project_id: str, scene_id: str, session: SessionDep, owner: OwnerDep):
+def voice_scene(project_id: str, scene_id: str, session: SessionDep, owner: OwnerDep,
+                own_key: Annotated[str, Depends(own_voice_key)]):
     """ElevenLabs voices one scene's narration, unless that exact text was voiced before.
-    Whoever clicks pays from their own daily allowance, owner or invited editor."""
+    A lesson written here is voiced with the site's key, from the clicker's daily allowance
+    (owner or invited editor). A lesson made by someone's own Claude is voiced with the
+    clicker's own ElevenLabs key, sent in X-ElevenLabs-Key, and costs the site nothing."""
     project = editable_project(session, project_id, owner)
+    own = needs_own_voice_key(project)
     scenes = (project.storyboard or {}).get("scenes", [])
     i = next((k for k, s in enumerate(scenes) if s["id"] == scene_id), None)
     if i is None:
@@ -656,13 +691,18 @@ def voice_scene(project_id: str, scene_id: str, session: SessionDep, owner: Owne
     with clip_lock(h):
         if clip := session.get(Clip, h):
             return clip_out(clip)
+        if own and not own_key:
+            raise ApiError(403, "own_voice_key_needed",
+                           "This lesson was made with your own Claude, so it's voiced with your own ElevenLabs key. Add it to voice this scene.")
         try:
-            usage_id = limits.reserve(session, owner, project_id, "voice", "elevenlabs", model, characters=len(narration))
+            # their own key spends their own credits: recorded, but not from the site's allowance
+            usage_id = limits.reserve(session, owner, project_id, "voice_own" if own else "voice", "elevenlabs", model,
+                                      characters=len(narration))
         except limits.LimitError as exc:
             raise ApiError(429, "limit", exc.message) from exc
         session.close()  # don't hold a database connection while ElevenLabs speaks
         try:
-            spoken = tts.speak(narration, voice, model, prev_text, next_text)
+            spoken = tts.speak(narration, voice, model, prev_text, next_text, key=own_key if own else "")
         except tts.VoiceError as exc:
             limits.settle(session, usage_id, ok=False, characters=0, error=exc.code)
             raise ApiError(exc.status, exc.code, exc.message) from exc
@@ -965,6 +1005,22 @@ def remove_member(project_id: str, member_id: int, session: SessionDep, owner: O
     return lesson_out(session, load_project(session, project_id), owner)
 
 
+class NarratorIn(BaseModel):
+    narrator: str = Field(max_length=40)
+
+
+@app.put("/api/projects/{project_id}/narrator")
+def set_narrator(project_id: str, body: NarratorIn, session: SessionDep, owner: OwnerDep):
+    """Who narrates the lesson. Clips are kept per voice, so switching back to a voice the
+    lesson was already read in costs nothing; scenes never read in the new voice need voicing."""
+    project = editable_project(session, project_id, owner)
+    project.voice_id = narrator_voice(body.narrator) or tts.voice_id()
+    project.updated_at = now()
+    session.add(project)
+    session.commit()
+    return lesson_out(session, load_project(session, project_id), owner)
+
+
 class MeIn(BaseModel):
     name: PersonName
 
@@ -1026,7 +1082,8 @@ def public_base(request: Request) -> str:
 def create_imported(session: Session, board: Storyboard, question: str, origin: str, who: str, base: str,
                     repo: str = "", repo_sha: str = "") -> dict[str, Any]:
     """Store a finished lesson made by someone's own Claude, owned by nobody until its
-    one-time claim link is opened. Costs no AI; voicing waits for the owner to click Voice."""
+    one-time claim link is opened. Costs the site no AI: it's voiced with the person's own
+    ElevenLabs key (voice_scene)."""
     check_lesson_content(board, question)
     try:
         usage_id = limits.reserve(session, who, "-", "import", "none", origin)

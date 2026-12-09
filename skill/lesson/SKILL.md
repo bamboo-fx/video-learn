@@ -108,5 +108,7 @@ uploaded, then which lines of which files. Ask whether to upload. Only if they s
 ## 6. Hand it over
 
 Give them the link it prints. Tell them: the first browser that opens it becomes the lesson's
-owner; it plays with captions right away, and they can click Voice for narration, edit any
-scene by hand, and share it. To change the lesson with AI, they run /lesson again here.
+owner; it plays with captions right away. For narration they paste their own ElevenLabs API key
+on the lesson (it stays in their browser) and click Voice, which uses their ElevenLabs credits.
+They can edit any scene by hand and share it. To change the lesson with AI, they run /lesson
+again here.

@@ -52,6 +52,13 @@ scenes that changed get re-voiced and the person can still tweak everything by h
   `backend/scripts/build_demo.py` (anchors resolved at a fixed commit) and voiced once by
   `backend/scripts/voice_demo.py` (spends ElevenLabs credits; audio ships in `web/public`).
 
+## Narrators
+
+- `tts.NARRATORS` lists the voices people can pick (Brian, Matilda; both ElevenLabs default
+  voices, so they work on anyone's own key). The page sends a narrator key, never a voice id;
+  the lesson stores the voice in `Project.voice_id`. Clips are keyed by voice, so switching
+  back to a voice costs nothing.
+
 ## The /lesson skill (skill/lesson/)
 
 - The user's own Claude Code researches their code; `lesson.py` (standard library only, no
@@ -59,8 +66,10 @@ scenes that changed get re-voiced and the person can still tweak everything by h
   the repo), fills code scenes from the files, refuses secret-like lines, and uploads to
   `POST /api/import` only with `--yes`, after the person agrees.
 - The server checks imports again (`secrets_scan.py`, sizes) and runs no AI for them; AI
-  edits are refused for `origin != "web"` lessons. Keep both of those true: they're why the
-  skill costs the site nothing and can't leak code.
+  edits are refused for `origin != "web"` lessons, and they're voiced only with the person's
+  own ElevenLabs key (`X-ElevenLabs-Key`, kept in their browser, used for one call, never
+  stored or logged; a clip already voiced is free). Keep all three true: they're why the
+  skill and the connector cost the site nothing and can't leak code.
 - `backend/tests/test_lesson_skill.py` runs the helper against throwaway git repos.
 
 ## The claude.ai connector (backend/app/connector.py, served at /mcp)

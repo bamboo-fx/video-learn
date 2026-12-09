@@ -1,4 +1,4 @@
-import type { EditResult, Person, RepoRef, Storyboard, VersionFull, VersionPage, Voice } from "@/lib/api"
+import type { EditResult, Narrator, Person, RepoRef, Storyboard, VersionFull, VersionPage, Voice } from "@/lib/api"
 
 /** Where a scene's narration stands with ElevenLabs. */
 export type VoiceState =
@@ -34,6 +34,14 @@ export interface SharingHost {
   remove: (personId: number) => Promise<void>
 }
 
+export interface NarratorHost {
+  value: string
+  options: Narrator[]
+  /** switching is refused while scenes are being voiced */
+  busy: boolean
+  set: (key: string) => void
+}
+
 /** Everything the editor needs from whoever owns the data (the API, or the demo). */
 export interface EditorHost {
   board: Storyboard
@@ -46,6 +54,8 @@ export interface EditorHost {
   voiceState: (sceneId: string) => VoiceState
   voiceScene?: (sceneId: string) => void
   voiceAll?: () => void
+  /** who reads the lesson, and switching to another voice; undefined where it can't change */
+  narrator?: NarratorHost
   /** null when AI editing isn't available here, with the reason */
   aiEdit: ((instruction: string, sceneId: string | null) => Promise<EditResult>) | null
   aiUnavailable?: string

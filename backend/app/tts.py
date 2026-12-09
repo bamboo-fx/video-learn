@@ -36,8 +36,37 @@ class Spoken:
     ms: int
 
 
+@dataclass(frozen=True)
+class Narrator:
+    key: str  # what the page sends ("brian"); never an ElevenLabs id, so nobody can pick an arbitrary voice
+    voice_id: str
+    name: str
+    about: str
+    sample: str  # ElevenLabs' own short preview of the voice, free to play
+
+
+# The narrators people can choose, first = the default. Both are ElevenLabs default voices,
+# so they work on every ElevenLabs account, including someone's own key.
+NARRATORS = (
+    Narrator("brian", DEFAULT_VOICE, "Brian", "Deep and calm",
+             "https://api.us.elevenlabs.io/v1/voices/nPczCjzI2devNBz1zQrb/previews/audio?payload=eyJ2b2ljZV9zb3VyY2UiOiJwcmVtYWRlIiwiZmlsZW5hbWUiOiIyZGQzZTcyYy00ZmQzLTQyZjEtOTNlYS1hYmM1ZDRlNWFhMWQubXAzIiwidGltZXN0YW1wIjoxNzg5OTIwMDAwMDAwMDAwfQ%3D%3D"),
+    Narrator("matilda", "XrExE9yKIg1WjnnlVkGX", "Matilda", "Warm and clear",
+             "https://storage.googleapis.com/eleven-public-prod/premade/voices/XrExE9yKIg1WjnnlVkGX/b930e18d-6b4d-466e-bab2-0ae97c6d8535.mp3"),
+)
+
+
 def voice_id() -> str:
     return os.environ.get("ELEVENLABS_VOICE_ID") or DEFAULT_VOICE
+
+
+def narrator_voice(key: str) -> str:
+    """The ElevenLabs voice for a narrator the page offered; "" = the server's default."""
+    return next((n.voice_id for n in NARRATORS if n.key == key), "")
+
+
+def narrator_key(voice: str) -> str:
+    """Which offered narrator a lesson's voice is, or "" for one the server set some other way."""
+    return next((n.key for n in NARRATORS if n.voice_id == (voice or voice_id())), "")
 
 
 def model_id() -> str:
@@ -78,8 +107,11 @@ def words_from_alignment(text: str, alignment: dict[str, Any]) -> list[dict[str,
     return words
 
 
-def speak(text: str, voice: str, model: str, previous_text: str = "", next_text: str = "") -> Spoken:
-    key = os.environ.get("ELEVENLABS_API_KEY")
+def speak(text: str, voice: str, model: str, previous_text: str = "", next_text: str = "", key: str = "") -> Spoken:
+    """Voice `text`. `key` is the person's own ElevenLabs key (lessons made by their own Claude);
+    empty means the server's key. Their key is used for this one request and never kept."""
+    own = bool(key)
+    key = key or os.environ.get("ELEVENLABS_API_KEY") or ""
     if not key:
         raise VoiceError("voice_not_configured", "Voices aren't set up on this server yet, so the lesson plays silently with captions.", 503)
 
@@ -109,7 +141,7 @@ def speak(text: str, voice: str, model: str, previous_text: str = "", next_text:
         raise VoiceError("voice_unreachable", "The server couldn't reach the voice service. Try again in a moment.", 502) from exc
 
     if r.status_code != 200:
-        raise _voice_error(r)
+        raise _voice_error(r, own)
     try:
         data = r.json()
         audio = base64.b64decode(data["audio_base64"])
@@ -123,7 +155,7 @@ def speak(text: str, voice: str, model: str, previous_text: str = "", next_text:
     return Spoken(audio=audio, words=words, duration=round(duration, 3), ms=int((time.monotonic() - started) * 1000))
 
 
-def _voice_error(r: httpx.Response) -> VoiceError:
+def _voice_error(r: httpx.Response, own: bool = False) -> VoiceError:
     detail: Any = None
     try:
         detail = r.json().get("detail")
@@ -131,8 +163,12 @@ def _voice_error(r: httpx.Response) -> VoiceError:
         pass
     status = (detail or {}).get("status", "") if isinstance(detail, dict) else ""
     if status == "quota_exceeded":
+        if own:
+            return VoiceError("own_voice_quota", "Your ElevenLabs account is out of credits, so this scene can't be voiced. It still plays with captions.", 402)
         return VoiceError("voice_quota", "The voice service is out of credits for now, so this scene can't be voiced. It still plays with captions.", 503)
     if r.status_code == 401:
+        if own:
+            return VoiceError("own_voice_key_invalid", "ElevenLabs refused your key. Check it in your ElevenLabs settings and add it again.", 401)
         return VoiceError("voice_key_invalid", "The server's voice key was refused, so scenes can't be voiced right now.", 503)
     if r.status_code == 429:
         return VoiceError("voice_busy", "The voice service is busy. Wait a moment and try again.", 429)

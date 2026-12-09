@@ -1,4 +1,5 @@
 import {
+  AudioLines,
   Captions,
   CaptionsOff,
   Check,
@@ -42,7 +43,7 @@ import { SceneInspector, VoiceRow } from "./SceneInspector"
 import { Script } from "./Script"
 import { ShareDialog } from "./ShareDialog"
 import { Timeline } from "./Timeline"
-import type { EditorHost, VoiceState } from "./types"
+import type { EditorHost, NarratorHost, VoiceState } from "./types"
 
 export function Editor({ host, banner }: { host: EditorHost; banner?: React.ReactNode }) {
   const { voices } = host
@@ -230,6 +231,7 @@ export function Editor({ host, banner }: { host: EditorHost; banner?: React.Reac
           </p>
         </div>
         {editable && host.saveState ? <SaveBadge state={host.saveState} error={host.saveError} /> : null}
+        {editable && host.narrator && host.narrator.options.length > 1 ? <NarratorMenu narrator={host.narrator} /> : null}
         {editable && host.voiceAll && stale > 0 ? (
           <Button size="sm" variant="secondary" onClick={host.voiceAll} className="hidden sm:inline-flex">
             <Mic /> Voice {stale} {stale === 1 ? "scene" : "scenes"}
@@ -657,6 +659,37 @@ function TransportButton({ label, keys, onClick, className, children }: {
 }
 
 const rateLabel = (rate: number) => `${rate}×`
+
+/** Who reads the lesson. Each voice's clips are kept, so going back to one is free. */
+function NarratorMenu({ narrator }: { narrator: NarratorHost }) {
+  const current = narrator.options.find((n) => n.key === narrator.value)
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="sm" disabled={narrator.busy} aria-label={`Narrator: ${current?.name ?? "the server's voice"}. Change`}>
+          <AudioLines />
+          <span className="hidden md:inline">{current?.name ?? "Narrator"}</span>
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-60">
+        <DropdownMenuLabel>Narrator</DropdownMenuLabel>
+        <DropdownMenuRadioGroup value={narrator.value} onValueChange={(v) => v !== narrator.value && narrator.set(v)}>
+          {narrator.options.map((n) => (
+            <DropdownMenuRadioItem key={n.key} value={n.key}>
+              <span className="flex flex-col">
+                <span>{n.name}</span>
+                <span className="text-xs text-muted-foreground">{n.about}</span>
+              </span>
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+        <p className="px-2 pt-1 pb-1.5 text-[11px] leading-snug text-muted-foreground">
+          Scenes not yet read by the new voice are voiced again. Switching back is free.
+        </p>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
 
 function SpeedMenu({ rate, onRate }: { rate: number; onRate: (rate: number) => void }) {
   return (

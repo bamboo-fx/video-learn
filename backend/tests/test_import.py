@@ -3,6 +3,8 @@ charged to the site."""
 
 import json
 
+import pytest
+
 from app import secrets_scan
 
 
@@ -126,3 +128,75 @@ def test_hand_saves_keep_a_local_lessons_code(client, example, owner, monkeypatc
     main.remember(github.Snapshot("octo", "tiny", "b" * 40, "main", "", {"README.md": "x\n"}))
     saved = client.put(f"/api/projects/{body['id']}/storyboard", json={"storyboard": example}, headers=owner).json()
     assert saved["storyboard"]["scenes"][5]["code"] == example["scenes"][5]["code"]
+
+
+# ---------------------------------------------------------------- voicing with your own key
+
+OWN = {"X-ElevenLabs-Key": "sk_" + "0123456789abcdef" * 3}
+
+
+def claimed(client, example, owner, narration):
+    b = json.loads(json.dumps(example))
+    b["scenes"][0]["narration"] = narration  # clips are shared by text, so each test voices its own
+    body = imported(client, b, ip="198.51.100.21").json()
+    pid, token = body["id"], body["url"].split("claim=")[1]
+    assert client.post(f"/api/projects/{pid}/claim", json={"token": token}, headers=owner).status_code == 200
+    return pid
+
+
+def test_a_lesson_from_your_own_claude_needs_your_own_voice_key(client, example, owner, monkeypatch):
+    from app import tts
+
+    calls = []
+    monkeypatch.setattr(tts, "speak", lambda *a, **k: calls.append(k) or pytest.fail("no key, so no call"))
+    pid = claimed(client, example, owner, "Only your own key voices this line.")
+    r = client.post(f"/api/projects/{pid}/scenes/{example['scenes'][0]['id']}/voice", headers=owner)
+    assert r.status_code == 403 and r.json()["error"]["code"] == "own_voice_key_needed"
+    assert calls == []
+
+
+def test_your_own_key_voices_it_and_spends_nothing_of_the_sites(client, example, owner, monkeypatch):
+    from app import tts
+    from tests.test_ai import fake_speak
+
+    seen = []
+
+    def speak(*a, **k):
+        seen.append(k.get("key"))
+        return fake_speak(*a, **k)
+
+    monkeypatch.setattr(tts, "speak", speak)
+    monkeypatch.setenv("LIMIT_VOICE_CHARS_PER_BROWSER", "1")  # the site's allowance doesn't apply
+    pid = claimed(client, example, owner, "Voiced with the person's own ElevenLabs credits.")
+    sid = example["scenes"][0]["id"]
+    r = client.post(f"/api/projects/{pid}/scenes/{sid}/voice", headers={**owner, **OWN})
+    assert r.status_code == 200, r.text
+    assert seen == [OWN["X-ElevenLabs-Key"]]
+    assert OWN["X-ElevenLabs-Key"] not in r.text
+    usage = client.get(f"/api/projects/{pid}/usage", headers=owner).json()["calls"]
+    assert [u["kind"] for u in usage if u["kind"].startswith("voice")] == ["voice_own"]
+    assert OWN["X-ElevenLabs-Key"] not in json.dumps(usage)
+
+    # voiced once, it plays for anyone who can edit, key or not
+    again = client.post(f"/api/projects/{pid}/scenes/{sid}/voice", headers=owner)
+    assert again.status_code == 200 and len(seen) == 1
+
+
+def test_a_malformed_own_key_is_refused_before_any_call(client, example, owner, monkeypatch):
+    from app import tts
+
+    monkeypatch.setattr(tts, "speak", lambda *a, **k: pytest.fail("should not be called"))
+    pid = claimed(client, example, owner, "A key with spaces in it is not a key.")
+    r = client.post(f"/api/projects/{pid}/scenes/{example['scenes'][0]['id']}/voice",
+                    headers={**owner, "X-ElevenLabs-Key": "not a key"})
+    assert r.status_code == 422 and r.json()["error"]["code"] == "own_voice_key_malformed"
+
+
+def test_own_key_errors_speak_to_the_person():
+    import httpx
+
+    from app import tts
+
+    assert tts._voice_error(httpx.Response(401, json={"detail": "bad"}), own=True).code == "own_voice_key_invalid"
+    quota = httpx.Response(401, json={"detail": {"status": "quota_exceeded"}})
+    assert tts._voice_error(quota, own=True).code == "own_voice_quota"

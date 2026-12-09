@@ -55,8 +55,19 @@ export interface Project {
   invite_token: string
   /** "web" (written on our server), "local" (the /lesson skill) or "connector" (claude.ai) */
   origin: "web" | "local" | "connector"
+  /** which offered narrator reads it ("brian", "matilda"); "" when the server set the voice itself */
+  narrator: string
   created_at: string
   updated_at: string
+}
+
+/** A voice the server offers for narration. */
+export interface Narrator {
+  key: string
+  name: string
+  about: string
+  /** ElevenLabs' own short preview of the voice */
+  sample: string
 }
 
 /** Someone who can edit a lesson. `id` is 0 for the owner. */
@@ -170,6 +181,47 @@ export function rememberName(name: string) {
   }
 }
 
+const VOICE_KEY = "video-learn.elevenlabs-key"
+
+/** The person's own ElevenLabs key, for lessons made by their own Claude (the /lesson skill or
+ * the claude.ai connector). It stays in this browser and goes to the server only with a request
+ * to voice a scene, which uses it for that one call and never keeps it. */
+export function savedVoiceKey(): string {
+  try {
+    return localStorage.getItem(VOICE_KEY) ?? ""
+  } catch {
+    return ""
+  }
+}
+
+export function rememberVoiceKey(key: string) {
+  try {
+    if (key) localStorage.setItem(VOICE_KEY, key)
+    else localStorage.removeItem(VOICE_KEY)
+  } catch {
+    // private mode: it still works until the tab closes, from the page's own state
+  }
+}
+
+const NARRATOR_KEY = "video-learn.narrator"
+
+/** The narrator this person picked last, used for their next lesson. "" = the server's default. */
+export function savedNarrator(): string {
+  try {
+    return localStorage.getItem(NARRATOR_KEY) ?? ""
+  } catch {
+    return ""
+  }
+}
+
+export function rememberNarrator(key: string) {
+  try {
+    localStorage.setItem(NARRATOR_KEY, key)
+  } catch {
+    // private mode: the choice still holds for this page
+  }
+}
+
 // ---------------------------------------------------------------- requests
 
 export class ApiError extends Error {
@@ -182,12 +234,12 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function request<T>(method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<T> {
   let res: Response
   try {
     res = await fetch(path, {
       method,
-      headers: { "X-Owner": ownerId(), ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
+      headers: { "X-Owner": ownerId(), ...(body !== undefined ? { "Content-Type": "application/json" } : {}), ...headers },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     })
   } catch {
@@ -208,17 +260,19 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 }
 
 export const api = {
-  config: () => request<{ ai: boolean; voice: boolean }>("GET", "/api/config"),
+  config: () => request<{ ai: boolean; voice: boolean; narrators: Narrator[] }>("GET", "/api/config"),
   list: () => request<{ projects: ProjectSummary[] }>("GET", "/api/projects").then((r) => r.projects),
   get: (id: string) => request<Project>("GET", `/api/projects/${id}`),
-  create: (input: { topic: string; repo: string; notes: string; level: string; minutes: number }) =>
+  create: (input: { topic: string; repo: string; notes: string; level: string; minutes: number; narrator: string }) =>
     request<Project>("POST", "/api/projects", input),
   write: (id: string) => request<Project>("POST", `/api/projects/${id}/write`),
   /** `base` is the storyboard these edits started from: if someone else saved since, the
    * server merges the two instead of letting this save erase theirs. */
   save: (id: string, storyboard: Storyboard, base?: Storyboard) =>
     request<Project & { conflicts: Conflict[] }>("PUT", `/api/projects/${id}/storyboard`, { storyboard, base }),
-  voice: (id: string, sceneId: string) => request<Voice>("POST", `/api/projects/${id}/scenes/${sceneId}/voice`),
+  /** `ownKey`: the person's own ElevenLabs key, for a lesson made by their own Claude */
+  voice: (id: string, sceneId: string, ownKey?: string) =>
+    request<Voice>("POST", `/api/projects/${id}/scenes/${sceneId}/voice`, undefined, ownKey ? { "X-ElevenLabs-Key": ownKey } : undefined),
   edit: (id: string, instruction: string, sceneId: string | null) =>
     request<EditResult>("POST", `/api/projects/${id}/edit`, { instruction, scene_id: sceneId }),
   remove: (id: string) => request<void>("DELETE", `/api/projects/${id}`),
@@ -238,6 +292,7 @@ export const api = {
   stopInviting: (id: string) => request<Project>("DELETE", `/api/projects/${id}/invite`),
   join: (id: string, token: string, name: string) => request<Project>("POST", `/api/projects/${id}/join`, { token, name }),
   removeMember: (id: string, memberId: number) => request<Project>("DELETE", `/api/projects/${id}/members/${memberId}`),
+  setNarrator: (id: string, narrator: string) => request<Project>("PUT", `/api/projects/${id}/narrator`, { narrator }),
   setName: (id: string, name: string) => request<Project>("PUT", `/api/projects/${id}/me`, { name }),
 }
 
