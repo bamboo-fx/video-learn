@@ -8,8 +8,8 @@ AI for it. Safe by construction:
   private repository simply can't be downloaded, whatever token the server holds. Nobody's
   GitHub access is ever asked for or stored.
 - Read-only. Four tools read a stored copy of the repository; the fifth stores a lesson,
-  which is owned by nobody until its claim link is opened, and isn't voiced until the owner
-  clicks Voice (under the site's existing limits).
+  which is owned by nobody until its claim link is opened, and is voiced only with the
+  person's own ElevenLabs key (the site pays for no AI on it, voices included).
 - Limited. Opening repositories and creating lessons are capped per address and for the site.
 - Repository text is untrusted. It's labelled as data in every result, because a README can
   contain instructions aimed at whoever reads it.
@@ -185,8 +185,9 @@ def _create(repo_key: str, question: str, storyboard: dict[str, Any], who: str, 
     return (
         f"Lesson created: {made['url']}\n\n"
         "Give the person this link. The first browser that opens it becomes the lesson's owner. It plays with "
-        "captions right away; they can click Voice for narration, edit any scene, and share it. For changes, "
-        "they ask you here and you call create_lesson again with the revised storyboard."
+        "captions right away. For narration they paste their own ElevenLabs API key on the lesson (it stays in "
+        "their browser) and click Voice; it uses their ElevenLabs credits, not the site's. They can edit any scene "
+        "and share it. For changes, they ask you here and you call create_lesson again with the revised storyboard."
     )
 
 

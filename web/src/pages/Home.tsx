@@ -5,13 +5,14 @@ import { useId, useState } from "react"
 
 import { Problem, QuietLoading, Shell, relativeTime } from "@/components/common/bits"
 import { DemoPreview } from "@/components/common/DemoPreview"
+import { NarratorPicker } from "@/components/common/NarratorPicker"
 import { AnimatedGroup } from "@/components/ui/animated-group"
 import { BorderBeam } from "@/components/ui/border-beam"
 import { TextShimmer } from "@/components/ui/text-shimmer"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { api, ApiError, parseRepo, type Project } from "@/lib/api"
+import { api, ApiError, parseRepo, rememberNarrator, savedNarrator, type Project } from "@/lib/api"
 import { navigate } from "@/lib/router"
 import { configQuery } from "./Lesson"
 import { cn } from "@/lib/utils"
@@ -32,6 +33,7 @@ export function Home() {
   const [level, setLevel] = useState("intro")
   const [minutes, setMinutes] = useState("3")
   const [touched, setTouched] = useState(false)
+  const [narratorChoice, setNarratorChoice] = useState(savedNarrator)
   const repoId = useId()
   const topicId = useId()
   const repoErrorId = useId()
@@ -41,12 +43,19 @@ export function Home() {
   const aiOff = config.data?.ai === false
   // only allow a lesson once the server has said it can write one
   const aiReady = config.data?.ai === true
+  const narrators = config.data?.narrators ?? []
+  // a remembered choice the server no longer offers falls back to its first (default) voice
+  const narrator = narrators.some((n) => n.key === narratorChoice) ? narratorChoice : (narrators[0]?.key ?? "")
+  const chooseNarrator = (key: string) => {
+    rememberNarrator(key)
+    setNarratorChoice(key)
+  }
   const parsed = parseRepo(repo)
   const repoError = touched && repo.trim() && !parsed ? "That isn't a GitHub repository link. It should look like github.com/owner/repo." : null
 
   const create = useMutation({
     // send the link as pasted: the server reads the branch from it too (github.com/o/r/tree/dev)
-    mutationFn: () => api.create({ topic: topic.trim(), repo: repo.trim(), notes: "", level, minutes: Number(minutes) }),
+    mutationFn: () => api.create({ topic: topic.trim(), repo: repo.trim(), notes: "", level, minutes: Number(minutes), narrator }),
     onSuccess: (project: Project) => {
       sessionStorage.setItem(`writing:${project.id}`, "1")
       sessionStorage.setItem(`autovoice:${project.id}`, "1")
@@ -153,6 +162,7 @@ export function Home() {
                     </ToggleGroupItem>
                   ))}
                 </ToggleGroup>
+                {narrators.length > 1 ? <NarratorPicker narrators={narrators} value={narrator} onChange={chooseNarrator} /> : null}
               </div>
               <Button type="submit" disabled={!canSubmit} className="h-9 w-full px-4 sm:ml-auto sm:w-auto">
                 {create.isPending ? <Loader2 className="animate-spin" aria-hidden /> : null}

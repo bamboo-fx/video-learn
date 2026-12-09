@@ -10,7 +10,7 @@ import type { EditorHost, VoiceState } from "@/components/editor/types"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { TextShimmer } from "@/components/ui/text-shimmer"
-import { api, ApiError, rememberName, savedName, type EditResult, type Project, type Storyboard, type Voice } from "@/lib/api"
+import { api, ApiError, rememberName, rememberVoiceKey, savedName, savedVoiceKey, type EditResult, type Narrator, type Project, type Storyboard, type Voice } from "@/lib/api"
 import { navigate } from "@/lib/router"
 
 export const configQuery = { queryKey: ["config"], queryFn: api.config, staleTime: 5 * 60_000, gcTime: 60 * 60_000 }
@@ -130,7 +130,7 @@ export function Lesson({ id }: { id: string }) {
   if (p.status === "failed" || p.status === "new" || !p.storyboard) {
     return <NotWritten project={p} aiReady={config.data?.ai ?? true} onWritten={(np) => qc.setQueryData(key, np)} />
   }
-  return <Workspace project={p} aiReady={config.data?.ai ?? true} voiceReady={config.data?.voice ?? true} />
+  return <Workspace project={p} aiReady={config.data?.ai ?? true} voiceReady={config.data?.voice ?? true} narrators={config.data?.narrators ?? []} />
 }
 
 // ---------------------------------------------------------------- while Claude writes
@@ -223,7 +223,7 @@ function NotWritten({ project, aiReady, onWritten }: { project: Project; aiReady
 
 // ---------------------------------------------------------------- the editor, on the real API
 
-function Workspace({ project, aiReady, voiceReady }: { project: Project; aiReady: boolean; voiceReady: boolean }) {
+function Workspace({ project, aiReady, voiceReady, narrators }: { project: Project; aiReady: boolean; voiceReady: boolean; narrators: Narrator[] }) {
   const qc = useQueryClient()
   const key = ["project", project.id]
   const [board, setBoardState] = useState<Storyboard>(project.storyboard!)
@@ -236,6 +236,18 @@ function Workspace({ project, aiReady, voiceReady }: { project: Project; aiReady
   // counts finished saves, so a poll result set aside during a save is looked at again after it
   const [saves, setSaves] = useState(0)
   const voices = project.voices
+  // A lesson made by the person's own Claude is voiced with their own ElevenLabs key, so the
+  // site's key (or its absence) doesn't matter for it.
+  const ownVoice = project.origin !== "web"
+  const canVoice = ownVoice || voiceReady
+  const [voiceKey, setVoiceKeyState] = useState(savedVoiceKey)
+  const voiceKeyRef = useRef(voiceKey)
+  voiceKeyRef.current = voiceKey
+  const setVoiceKey = (key: string) => {
+    rememberVoiceKey(key)
+    setVoiceKeyState(key)
+    if (key) setFailed({})
+  }
 
   const dirty = useRef(false)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -365,9 +377,14 @@ function Workspace({ project, aiReady, voiceReady }: { project: Project; aiReady
       setFailed(({ [sceneId]: _, ...rest }) => rest)
       try {
         await save()
-        const voice: Voice = await api.voice(project.id, sceneId)
+        const voice: Voice = await api.voice(project.id, sceneId, ownVoice ? voiceKeyRef.current : undefined)
         qc.setQueryData<Project>(key, (old) => (old ? { ...old, voices: { ...old.voices, [sceneId]: voice } } : old))
       } catch (e) {
+        // a refused key is forgotten, so the box to add one comes back
+        if (e instanceof ApiError && (e.code === "own_voice_key_invalid" || e.code === "own_voice_key_malformed")) {
+          rememberVoiceKey("")
+          setVoiceKeyState("")
+        }
         setFailed((m) => ({ ...m, [sceneId]: e instanceof ApiError ? e.message : "The voice didn't come through. Try again." }))
       } finally {
         setVoicing(({ [sceneId]: _, ...rest }) => rest)
@@ -394,7 +411,7 @@ function Workspace({ project, aiReady, voiceReady }: { project: Project; aiReady
   // first open after writing: voice the whole lesson once
   const autoVoiced = useRef(false)
   useEffect(() => {
-    if (autoVoiced.current || !project.is_owner || !voiceReady) return
+    if (autoVoiced.current || !project.is_owner || !canVoice) return
     if (sessionStorage.getItem(`autovoice:${project.id}`) !== "1") return
     autoVoiced.current = true
     sessionStorage.removeItem(`autovoice:${project.id}`)
@@ -402,6 +419,25 @@ function Workspace({ project, aiReady, voiceReady }: { project: Project; aiReady
     voiceMany(staleIds())
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // Another voice: its clips are looked up again, and scenes it hasn't read yet are voiced
+  // (only when voicing would work here; otherwise the "Voice N scenes" button waits for it).
+  const [switching, setSwitching] = useState(false)
+  const setNarrator = async (narrator: string) => {
+    setSwitching(true)
+    try {
+      await save()
+      const p = await api.setNarrator(project.id, narrator)
+      await adopt(p)
+      setFailed({})
+      const needs = latest.current.scenes.filter((s) => !(p.voices[s.id] && p.voices[s.id].text === s.narration)).map((s) => s.id)
+      if (canVoice && needs.length && (!ownVoice || voiceKeyRef.current)) voiceMany(needs)
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "Couldn't change the narrator.")
+    } finally {
+      setSwitching(false)
+    }
+  }
 
   const aiEdit = async (instruction: string, sceneId: string | null): Promise<EditResult> => {
     setAiBusy(true)
@@ -415,7 +451,7 @@ function Workspace({ project, aiReady, voiceReady }: { project: Project; aiReady
       setAiBusy(false)
     }
     const changed = result.changes.filter((c) => c.kind === "updated" || c.kind === "inserted").map((c) => c.scene_id)
-    if (voiceReady && changed.length) {
+    if (canVoice && changed.length) {
       const sb = result.project.storyboard!
       const needs = changed.filter((id) => {
         const s = sb.scenes.find((x) => x.id === id)
@@ -468,8 +504,11 @@ function Workspace({ project, aiReady, voiceReady }: { project: Project; aiReady
     saveState,
     saveError,
     voiceState,
-    voiceScene: voiceReady ? voiceScene : undefined,
-    voiceAll: voiceReady
+    voiceScene: canVoice ? voiceScene : undefined,
+    narrator: project.narrator
+      ? { value: project.narrator, options: narrators, busy: switching || Object.keys(voicing).length > 0, set: setNarrator }
+      : undefined,
+    voiceAll: canVoice
       ? () => {
           save()
             .then(() => voiceMany(staleIds()))
@@ -537,7 +576,8 @@ function Workspace({ project, aiReady, voiceReady }: { project: Project; aiReady
       host={host}
       banner={
         <>
-          {!voiceReady && project.can_edit ? (
+          {ownVoice && project.can_edit ? <OwnVoiceKey origin={project.origin} voiceKey={voiceKey} onKey={setVoiceKey} /> : null}
+          {!canVoice && project.can_edit ? (
             <div className="border-b border-border bg-panel-raised px-4 py-2 text-xs text-muted-foreground" role="status">
               Voices aren't set up on this server yet, so the lesson plays silently with captions.
             </div>
@@ -573,6 +613,61 @@ function AskName({ onName }: { onName: (name: string) => Promise<void> }) {
         <Input id={id} value={name} onChange={(e) => setName(e.target.value)} maxLength={40} placeholder="Your name" autoComplete="nickname" className="h-7 w-40 text-xs md:text-xs" />
         <Button type="submit" size="xs" disabled={!name.trim() || busy}>
           Save
+        </Button>
+      </span>
+    </form>
+  )
+}
+
+/** Lessons made by your own Claude are voiced with your own ElevenLabs key: the site runs no
+ * AI for them, voices included. The key stays in this browser. */
+function OwnVoiceKey({ origin, voiceKey, onKey }: { origin: Project["origin"]; voiceKey: string; onKey: (key: string) => void }) {
+  const [draft, setDraft] = useState("")
+  const id = useId()
+  const made = origin === "connector" ? "in the Claude app" : "with Claude Code"
+  if (voiceKey) {
+    return (
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border bg-panel-raised px-4 py-2 text-xs text-muted-foreground" role="status">
+        <span className="min-w-0 flex-1 basis-56">Voiced with your ElevenLabs key, kept in this browser only.</span>
+        <Button size="xs" variant="ghost" onClick={() => onKey("")}>
+          Forget key
+        </Button>
+      </div>
+    )
+  }
+  const clean = draft.trim()
+  return (
+    <form
+      className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-ember-soft/40 px-4 py-2 text-xs"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (clean.length < 20) return
+        onKey(clean)
+        setDraft("")
+      }}
+    >
+      <label htmlFor={id} className="min-w-0 flex-1 basis-64 text-muted-foreground">
+        <span className="font-medium text-foreground">This lesson was made {made}, so it's voiced with your own ElevenLabs key.</span>{" "}
+        It stays in this browser and is used only when you voice a scene.{" "}
+        <a href="https://elevenlabs.io/app/settings/api-keys" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">
+          Get a key
+        </a>
+        . Until then it plays with captions.
+      </label>
+      <span className="flex items-center gap-2">
+        <Input
+          id={id}
+          type="password"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          placeholder="ElevenLabs API key"
+          autoComplete="off"
+          spellCheck={false}
+          maxLength={200}
+          className="h-7 w-48 text-xs md:text-xs"
+        />
+        <Button type="submit" size="xs" disabled={clean.length < 20}>
+          Use key
         </Button>
       </span>
     </form>

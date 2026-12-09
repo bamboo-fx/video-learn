@@ -58,8 +58,8 @@ export function Connect() {
       <div className="pt-8 pb-10 sm:pt-12">
         <h1 className="font-serif text-[40px] leading-[1.05] tracking-tight sm:text-[52px]">Use it from Claude</h1>
         <p className="mt-3 max-w-xl text-muted-foreground">
-          Make a lesson without leaving your coding agent or your chat. Your own Claude reads the code, so it's free for us to
-          run, and the finished lesson opens here to watch, voice and edit.
+          Make a lesson without leaving your coding agent or your chat. Your own Claude reads the code and writes the lesson,
+          and your own ElevenLabs key voices it. The finished lesson opens here to watch, voice and edit.
         </p>
       </div>
 
@@ -109,8 +109,12 @@ export function Connect() {
       </div>
 
       <p className="mt-8 text-xs text-muted-foreground">
-        Either way you get a link. The first browser that opens it becomes the lesson's owner. It plays with captions straight away;
-        click Voice for narration.
+        Either way you get a link. The first browser that opens it becomes the lesson's owner. It plays with captions straight away.
+        For narration, add your own{" "}
+        <a className="text-ember underline-offset-4 hover:underline" href="https://elevenlabs.io/app/settings/api-keys" target="_blank" rel="noreferrer">
+          ElevenLabs API key
+        </a>{" "}
+        on the lesson and click Voice: it stays in your browser, and the voicing comes out of your ElevenLabs credits.
       </p>
     </Shell>
   )

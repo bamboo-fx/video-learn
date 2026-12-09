@@ -17,7 +17,7 @@ def make_written(client, owner, example, monkeypatch, topic="Gradient descent"):
     return r.json()
 
 
-def fake_speak(text, voice, model, prev="", nxt=""):
+def fake_speak(text, voice, model, prev="", nxt="", key=""):
     words = []
     t = 0.0
     import re
@@ -56,7 +56,9 @@ def test_only_the_owner_can_start_a_write(client, owner, other):
 
 
 def test_config_reports_missing_keys(client):
-    assert client.get("/api/config").json() == {"ai": False, "voice": False}
+    body = client.get("/api/config").json()
+    assert body["ai"] is False and body["voice"] is False
+    assert [n["key"] for n in body["narrators"]] == ["brian", "matilda"]
 
 
 # ---------------------------------------------------------------- voicing
@@ -233,7 +235,7 @@ def test_two_voicings_of_the_same_text_at_once_return_one_clip(client, owner, ex
     example["scenes"][5]["narration"] = "Only for the race test."
     p = make_written(client, owner, example, monkeypatch, topic="Race")
 
-    def speak_then_someone_else_saves(text, voice, model, prev="", nxt=""):
+    def speak_then_someone_else_saves(text, voice, model, prev="", nxt="", key=""):
         spoken = fake_speak(text, voice, model)
         # another request finishes first and stores the same clip
         from sqlmodel import Session
@@ -392,3 +394,54 @@ def test_waiting_for_a_voice_holds_no_database_connection(monkeypatch):
 
     src = inspect.getsource(main.voice_scene)
     assert src.index("session.close()") < src.index("with clip_lock(h):")
+
+
+# ---------------------------------------------------------------- narrators
+# Their own browser ids: the suite shares one database, and the default owner's daily
+# allowances are spent by the tests above.
+
+@pytest.fixture
+def listener():
+    return {"X-Owner": "narrator-listener-0123456789ab"}
+
+
+def test_a_lesson_is_read_by_the_narrator_chosen_for_it(client, listener, example, monkeypatch):
+    monkeypatch.setattr(llm, "write_storyboard", lambda *a: (Storyboard.model_validate(example), llm.Call("claude-test", 1, 1)))
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "test-key")
+    p = client.post("/api/projects", json={"topic": "Gradient descent", "narrator": "matilda"}, headers=listener).json()
+    assert p["narrator"] == "matilda"
+    p = client.post(f"/api/projects/{p['id']}/write", headers=listener).json()
+    assert p["narrator"] == "matilda"
+    used = []
+    monkeypatch.setattr(tts, "speak", lambda text, voice, *a, **k: used.append(voice) or fake_speak(text, voice, *a, **k))
+    sid = p["storyboard"]["scenes"][0]["id"]
+    assert client.post(f"/api/projects/{p['id']}/scenes/{sid}/voice", headers=listener).status_code == 200
+    assert used == [tts.narrator_voice("matilda")]
+
+
+def test_no_narrator_chosen_means_the_default_voice(client, listener):
+    p = client.post("/api/projects", json={"topic": "Gradient descent"}, headers=listener).json()
+    assert p["narrator"] == "brian"
+
+
+def test_only_offered_narrators(client, listener):
+    r = client.post("/api/projects", json={"topic": "Gradient descent", "narrator": "21m00Tcm4TlvDq8ikWAM"}, headers=listener)
+    assert r.status_code == 422 and r.json()["error"]["code"] == "unknown_narrator"
+
+
+def test_switching_narrator_keeps_the_old_clips(client, listener, other, example, monkeypatch):
+    p = make_written(client, listener, example, monkeypatch)
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "test-key")
+    calls = []
+    monkeypatch.setattr(tts, "speak", lambda *a, **k: calls.append(1) or fake_speak(*a, **k))
+    sid = p["storyboard"]["scenes"][-1]["id"]  # never read by Matilda in another test (clips are shared)
+    client.post(f"/api/projects/{p['id']}/scenes/{sid}/voice", headers=listener)
+    assert sid in client.get(f"/api/projects/{p['id']}", headers=listener).json()["voices"]
+
+    assert client.put(f"/api/projects/{p['id']}/narrator", json={"narrator": "matilda"}, headers=other).status_code == 403
+    switched = client.put(f"/api/projects/{p['id']}/narrator", json={"narrator": "matilda"}, headers=listener).json()
+    assert switched["narrator"] == "matilda" and sid not in switched["voices"]  # needs voicing in her voice
+
+    paid = len(calls)
+    back = client.put(f"/api/projects/{p['id']}/narrator", json={"narrator": "brian"}, headers=listener).json()
+    assert sid in back["voices"] and len(calls) == paid  # Brian's clip was kept: switching back is free

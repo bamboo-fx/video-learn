@@ -35,6 +35,16 @@ Final project for ENGR 190BO, AI-Amplified Prototyping (Harvey Mudd College, Fal
    github.com/owner/repo". Claude reads the repository through read-only tools and hands back
    a lesson link. It never asks for your GitHub account, and private repositories can't be read.
 
+Lessons made the second or third way are voiced with **your own ElevenLabs key**: paste it on
+the lesson (it stays in your browser and is sent only with a request to voice a scene, never
+stored) and click Voice. Until then they play with captions. Your Claude writes them and your
+ElevenLabs voices them, so the site spends nothing on them.
+
+**Two narrators.** Pick Brian (deep and calm) or Matilda (warm and clear) under the question
+box; the speaker button plays a short ElevenLabs sample, and your choice is remembered for the
+next lesson. On a lesson, the narrator button in the top bar switches voice: scenes the new
+voice hasn't read get voiced again, and each voice's clips are kept, so switching back is free.
+
 Setup steps for both: https://web-production-77637c10.up.railway.app/connect
 
 ## Editing a lesson
