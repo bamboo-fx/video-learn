@@ -6,15 +6,16 @@ import { toast } from "sonner"
 
 import { Shell } from "@/components/common/bits"
 import { Button } from "@/components/ui/button"
+import { cn } from "@/lib/utils"
 
 const INSTALL = `git clone --depth 1 https://github.com/bamboo-fx/video-learn.git /tmp/video-learn
 mkdir -p ~/.claude/skills && cp -R /tmp/video-learn/skill/lesson ~/.claude/skills/lesson`
 
-function CopyBlock({ text, label }: { text: string; label: string }) {
+export function CopyBlock({ text, label, wrap }: { text: string; label: string; wrap?: boolean }) {
   const [done, setDone] = useState(false)
   return (
     <div className="relative">
-      <pre className="overflow-x-auto rounded-xl border border-border bg-background/70 p-4 pr-12 font-mono text-[12.5px] leading-relaxed">{text}</pre>
+      <pre className={cn("rounded-xl border border-border bg-background/70 p-4 pr-12 font-mono text-[12.5px] leading-relaxed", wrap ? "break-words whitespace-pre-wrap" : "overflow-x-auto")}>{text}</pre>
       <Button
         variant="ghost"
         size="icon-sm"
